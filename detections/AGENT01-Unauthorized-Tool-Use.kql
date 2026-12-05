@@ -1,6 +1,13 @@
-// Detection: AGENT01 - Unauthorized Tool Use
+// Distinguish tool policy violations from risk-based review.
 AIToolExecution_CL
 | where TimeGenerated > ago(24h)
 | where ApprovedTool_b == false or ToolRisk_s in~ ("High", "Critical")
-| extend DetectionName = "AGENT01 - Unauthorized Tool Use", Severity = "High"
-| project TimeGenerated, DetectionName, Severity, AgentName_s, AgentId_g, UserPrincipalName_s, ToolName_s, Action_s, ToolRisk_s, SessionId_s
+| extend RuleId = "AGENT01", DetectionName = "Agent tool policy or risk finding",
+    SignalCategory = case(ApprovedTool_b == false, "Unapproved tool",
+        ApprovedTool_b == true, "Approved high-risk tool", "High-risk tool with unknown approval"),
+    Severity = iff(ApprovedTool_b == false, "High", "Medium"),
+    ActionOutcome = coalesce(tostring(column_ifexists("ActionOutcome_s", "")), "Unknown"),
+    EvidenceEventId = tostring(column_ifexists("EventId_s", "")),
+    EvidenceTenantId = tostring(column_ifexists("TenantId_s", ""))
+| project TimeGenerated, RuleId, DetectionName, SignalCategory, Severity, ActionOutcome, EvidenceEventId, EvidenceTenantId,
+    AgentName_s, AgentId_g, UserPrincipalName_s, ToolName_s, Action_s, ToolRisk_s, SessionId_s

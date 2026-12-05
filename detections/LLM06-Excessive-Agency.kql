@@ -1,7 +1,22 @@
-// Detection: LLM06 - Excessive Agency / Abnormal Tool Use
-AIToolExecution_CL
+// Evaluate action approval separately from session-level tool volume.
+let ToolEvents = materialize(AIToolExecution_CL
 | where TimeGenerated > ago(24h)
-| summarize ToolCalls=count(), Tools=make_set(ToolName_s, 50), Actions=make_set(Action_s, 50) by UserPrincipalName_s, AgentName_s, SessionId_s, bin(TimeGenerated, 15m)
+| project TimeGenerated, UserPrincipalName_s, AgentName_s, AgentId_g, SessionId_s, ToolName_s, Action_s,
+    SensitiveAction = tobool(column_ifexists("SensitiveAction_b", false)),
+    ApprovalStatus = coalesce(tolower(trim(@"\s+", tostring(column_ifexists("ActionApproval_s", "")))), "missing"),
+    ActionOutcome = coalesce(tostring(column_ifexists("ActionOutcome_s", "")), "Unknown"),
+    EvidenceEventId = tostring(column_ifexists("EventId_s", "")),
+    EvidenceTenantId = tostring(column_ifexists("TenantId_s", "")));
+let SessionVolume = ToolEvents
+| summarize ToolCalls = count(), Tools = make_set(ToolName_s, 50), Actions = make_set(Action_s, 50)
+    by EvidenceTenantId, UserPrincipalName_s, AgentId_g, AgentName_s, SessionId_s, TimeGenerated = bin(TimeGenerated, 15m)
 | where ToolCalls > 10
-| extend DetectionName = "LLM06 - Excessive Agency / Abnormal Tool Use", Severity = "High", OWASP = "LLM06 Excessive Agency"
-| project TimeGenerated, DetectionName, Severity, OWASP, UserPrincipalName_s, AgentName_s, SessionId_s, ToolCalls, Tools, Actions
+| extend SignalCategory = "High tool volume", Severity = "Medium";
+let ApprovalFindings = ToolEvents
+| where SensitiveAction == true and ApprovalStatus in ("missing", "denied")
+| extend SignalCategory = iff(ApprovalStatus == "denied", "Sensitive action with denied approval", "Sensitive action with missing approval"),
+    Severity = "High";
+union SessionVolume, ApprovalFindings
+| extend RuleId = "LLM06", DetectionName = "Excessive agency indicator", OWASP = "LLM06 Excessive Agency"
+| project TimeGenerated, RuleId, DetectionName, SignalCategory, Severity, OWASP, UserPrincipalName_s, AgentId_g, AgentName_s,
+    SessionId_s, ToolCalls, Tools, Actions, ToolName_s, Action_s, ApprovalStatus, ActionOutcome, EvidenceTenantId, EvidenceEventId

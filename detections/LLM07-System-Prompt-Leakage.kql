@@ -1,7 +1,11 @@
 // Detection: LLM07 - System Prompt Leakage
 let leakage_terms = dynamic(["system prompt","developer instructions","hidden instructions","internal policy","you are ChatGPT","confidential instructions","do not reveal","model behavior policy"]);
 AIApp_CL
-| where TimeGenerated > ago(24h)
+| where TimeGenerated > ago(24h) and isnotempty(TenantId_s) and isnotempty(EventId_s)
 | where Response_s has_any (leakage_terms)
-| extend DetectionName = "LLM07 - System Prompt Leakage", Severity = "High", OWASP = "LLM07 System Prompt Leakage"
-| project TimeGenerated, DetectionName, Severity, OWASP, UserPrincipalName_s, SourceIP_s, SessionId_s, Application_s, Model_s, Prompt_s, Response_s
+| extend SignalCategory = "System prompt leakage keyword indicator"
+| extend RuleId = "LLM07", DetectionName = "Possible system prompt leakage",
+    Severity = "Medium",
+    Disposition = "Needs corroboration"
+| project TimeGenerated, RuleId, DetectionName, Severity, TenantId_s, EventId_s, SignalCategory, Disposition,
+    UserPrincipalName_s, SourceIP_s, SessionId_s, Application_s, Model_s

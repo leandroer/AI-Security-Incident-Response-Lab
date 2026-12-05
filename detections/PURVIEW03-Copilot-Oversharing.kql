@@ -1,7 +1,20 @@
-// Detection: PURVIEW03 - Copilot Oversharing
-let SensitiveDocs = PurviewSensitivity_CL | where TimeGenerated > ago(7d) | where SensitivityLabel_s in~ ("Confidential", "Highly Confidential", "Restricted") | project FileName_s, SiteUrl_s, SensitivityLabel_s, DataOwner_s;
-let BroadSharing = OfficeActivity | where TimeGenerated > ago(24h) | where Operation in ("AnonymousLinkCreated", "SecureLinkCreated", "SharingSet", "AddedToSecureLink") | project TimeGenerated, UserId, FileName_s, Site_Url, Operation;
-BroadSharing
-| join kind=inner SensitiveDocs on $left.FileName_s == $right.FileName_s
-| extend DetectionName = "PURVIEW03 - Copilot Oversharing / Sensitive Data Broad Sharing", Severity = "High"
-| project TimeGenerated, DetectionName, Severity, UserId, Operation, FileName_s, Site_Url, SensitivityLabel_s, DataOwner_s
+// Sensitive external or anonymous sharing. Use the latest available classification preceding the share.
+let Classifications = PurviewSensitivity_CL
+| where TimeGenerated > ago(7d)
+| project DirectoryTenantId = tolower(TenantId_s), ResourceKey = ResourceKey_s, ClassifiedAt = TimeGenerated,
+    ClassificationEventId = EventId_s, SensitivityLabel_s
+| where isnotempty(DirectoryTenantId) and isnotempty(ResourceKey) and isnotempty(ClassificationEventId);
+OfficeActivity
+| where TimeGenerated > ago(24h)
+| where OfficeWorkload in~ ("SharePoint", "OneDrive")
+| where Operation =~ "AnonymousLinkCreated"
+    or (Operation in~ ("SecureLinkCreated", "SharingSet", "AddedToSecureLink") and TargetUserOrGroupType in~ ("Guest", "Partner"))
+| project TimeGenerated, DirectoryTenantId = tolower(OfficeTenantId), ResourceKey = OfficeObjectId, OfficeEventId = OfficeId,
+    UserId, Operation, SourceFileName, Site_Url
+| where isnotempty(DirectoryTenantId) and isnotempty(ResourceKey) and isnotempty(OfficeEventId)
+| join kind=inner Classifications on DirectoryTenantId, ResourceKey
+| where ClassifiedAt <= TimeGenerated
+| summarize arg_max(ClassifiedAt, TimeGenerated, ClassificationEventId, SensitivityLabel_s, UserId, Operation, SourceFileName, Site_Url)
+    by DirectoryTenantId, ResourceKey, OfficeEventId
+| where SensitivityLabel_s in~ ("Confidential", "Highly Confidential", "Restricted")
+| extend RuleId = "PURVIEW03", DetectionName = "Sensitive item shared externally or anonymously", Severity = "High"

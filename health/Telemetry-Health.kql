@@ -1,0 +1,56 @@
+// Tune per-source settings for enabled, routinely populated feeds only.
+let Settings = datatable(Source:string, StaleAfter:timespan, MaxDelay:timespan) [
+    "AIApp_CL", 2h, 30m,
+    "AIToolExecution_CL", 2h, 30m,
+    "Agent365_CL", 24h, 2h,
+    "PurviewDLP_CL", 24h, 2h,
+    "PurviewSensitivity_CL", 24h, 2h,
+    "OfficeActivity", 6h, 2h,
+    "AuditLogs", 6h, 2h
+];
+let lookback = 7d;
+// The empty seed keeps a valid union input when optional source tables are absent.
+let HealthSeed = datatable(TimeGenerated:datetime) [];
+let Observations = union isfuzzy=true withsource=InputTable HealthSeed, AIApp_CL, AIToolExecution_CL, Agent365_CL,
+    PurviewDLP_CL, PurviewSensitivity_CL, OfficeActivity, AuditLogs
+| where TimeGenerated > ago(lookback)
+| extend Source = extract(@"([^.]+)$", 1, InputTable), IngestedAt = ingestion_time(),
+    Tenant = tostring(column_ifexists("TenantId_s", "")), EventId = tostring(column_ifexists("EventId_s", "")),
+    ResourceKey = tostring(column_ifexists("ResourceKey_s", "")), Actor = tostring(column_ifexists("UserPrincipalName_s", "")),
+    EventType = tostring(column_ifexists("EventType_s", "")), AgentId = tostring(column_ifexists("AgentId_g", guid(null)))
+| extend MissingCoreKey = case(
+    Source == "OfficeActivity", isempty(tostring(column_ifexists("OfficeTenantId", ""))) or isempty(tostring(column_ifexists("OfficeId", ""))),
+    Source == "AuditLogs", isempty(tostring(column_ifexists("AADTenantId", ""))) or isempty(tostring(column_ifexists("Id", ""))),
+    Source == "Agent365_CL", isempty(Tenant) or isempty(AgentId) or isempty(EventType)
+        or (EventType =~ "DataAccess" and isempty(EventId))
+        or (EventType =~ "ExecutionCompleted" and isempty(tostring(column_ifexists("ExecutionId_s", "")))),
+    isempty(Tenant) or isempty(EventId))
+| extend NeedsResource = case(
+    Source == "OfficeActivity", tostring(column_ifexists("Operation", "")) in~ ("FileAccessed", "FileDownloaded", "FileSyncDownloadedFull", "AnonymousLinkCreated", "SecureLinkCreated", "SharingSet", "AddedToSecureLink"),
+    Source == "AIApp_CL", tobool(column_ifexists("ResourceExpected_b", false)) == true or isnotempty(ResourceKey),
+    Source == "Agent365_CL", EventType =~ "DataAccess",
+    Source == "PurviewDLP_CL", tobool(column_ifexists("PolicyMatch_b", false)) == true,
+    Source == "PurviewSensitivity_CL")
+| extend MissingCorrelationKey = case(
+    Source == "OfficeActivity", isempty(tostring(column_ifexists("OfficeObjectId", ""))) or isempty(tostring(column_ifexists("UserId", ""))),
+    Source == "PurviewSensitivity_CL", isempty(ResourceKey),
+    isempty(ResourceKey) or isempty(Actor))
+| summarize EventCount = count(), LastEvent = max(TimeGenerated), LastIngested = max(IngestedAt),
+    MissingCoreKeys = countif(MissingCoreKey), ResourceRows = countif(NeedsResource),
+    MissingCorrelationKeys = countif(NeedsResource and MissingCorrelationKey),
+    AIRowsWithResource = countif(Source == "AIApp_CL" and isnotempty(ResourceKey)),
+    AIRowsWithActorAndResource = countif(Source == "AIApp_CL" and isnotempty(ResourceKey) and isnotempty(Actor)),
+    DelaySamples = countif(isnotnull(IngestedAt) and IngestedAt >= TimeGenerated),
+    DelayP95Seconds = percentile(iff(IngestedAt >= TimeGenerated, datetime_diff("second", IngestedAt, TimeGenerated), long(null)), 95)
+    by Source;
+Settings
+| join kind=leftouter Observations on Source
+| extend EventCount = coalesce(EventCount, 0), MissingCoreKeys = coalesce(MissingCoreKeys, 0),
+    MissingCorrelationKeys = coalesce(MissingCorrelationKeys, 0)
+| extend Freshness = case(EventCount == 0, "No recent rows or source unavailable",
+    LastEvent < ago(StaleAfter), "Stale", "Current"),
+    DelayStatus = case(coalesce(DelaySamples, 0) == 0, "Unavailable",
+        DelayP95Seconds > MaxDelay / 1s, "Delayed", "Within threshold"),
+    KeyStatus = case(EventCount == 0, "Unavailable", MissingCoreKeys > 0 or MissingCorrelationKeys > 0, "Incomplete", "No missing keys observed")
+| project Source, Freshness, EventCount, LastEvent, LastIngested, DelayStatus, DelaySamples, DelayP95Seconds,
+    KeyStatus, MissingCoreKeys, ResourceRows, MissingCorrelationKeys, AIRowsWithResource, AIRowsWithActorAndResource

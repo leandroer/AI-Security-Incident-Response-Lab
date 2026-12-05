@@ -1,8 +1,23 @@
-// Detection: AGENT03 - Agent Data Exfiltration
+// Agent-attributed bulk file access. Volume alone does not demonstrate exfiltration.
+let access_threshold = 500;
+let AgentAccounts = Agent365_CL
+| where TimeGenerated > ago(7d) and EventType_s =~ "Inventory"
+| extend DirectoryTenantId = tolower(TenantId_s), ActorKey = tolower(trim(@"\s+", OfficeActorKey_s))
+| where isnotempty(DirectoryTenantId) and isnotempty(ActorKey) and isnotnull(AgentId_g)
+| summarize arg_max(TimeGenerated, AgentName_s) by DirectoryTenantId, ActorKey, AgentId_g
+| summarize AgentIds = make_set(AgentId_g, 2), AgentName_s = take_any(AgentName_s) by DirectoryTenantId, ActorKey
+| where array_length(AgentIds) == 1
+| extend AgentId_g = toguid(AgentIds[0])
+| project-away AgentIds;
 OfficeActivity
-| where TimeGenerated > ago(24h)
-| where Workload in ("SharePoint", "OneDrive", "MicrosoftTeams", "Exchange")
-| summarize ResourceAccessCount=count(), Operations=make_set(Operation, 50), Sites=make_set(Site_Url, 25) by UserId, bin(TimeGenerated, 15m)
-| where ResourceAccessCount > 500
-| extend DetectionName = "AGENT03 - Potential Agent Data Exfiltration", Severity = "Critical"
-| project TimeGenerated, DetectionName, Severity, UserId, ResourceAccessCount, Operations, Sites
+| where TimeGenerated > ago(24h) and OfficeWorkload in~ ("SharePoint", "OneDrive")
+| where Operation in~ ("FileAccessed", "FileDownloaded", "FileSyncDownloadedFull")
+| extend DirectoryTenantId = tolower(OfficeTenantId), ActorKey = tolower(trim(@"\s+", UserId))
+| where isnotempty(DirectoryTenantId) and isnotempty(ActorKey) and isnotempty(OfficeId)
+| join kind=inner AgentAccounts on DirectoryTenantId, ActorKey
+| summarize arg_max(TimeGenerated, Operation, Site_Url, AgentName_s) by DirectoryTenantId, AgentId_g, ActorKey, OfficeId
+| summarize ResourceAccessCount = count(), Operations = make_set(Operation, 10), Sites = make_set(Site_Url, 25),
+    EvidenceIds = make_set(OfficeId, 50), AgentName_s = take_any(AgentName_s)
+    by DirectoryTenantId, AgentId_g, ActorKey, TimeGenerated = bin(TimeGenerated, 15m)
+| where ResourceAccessCount > access_threshold
+| extend RuleId = "AGENT03", DetectionName = "Agent-attributed bulk file access", Severity = "Medium"

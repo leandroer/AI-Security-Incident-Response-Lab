@@ -1,7 +1,13 @@
 // Detection: LLM02 - Sensitive Information Disclosure
 let secret_terms = dynamic(["api_key","client_secret","password","Authorization: Bearer","BEGIN PRIVATE KEY","access_token","refresh_token","connection string","DefaultEndpointsProtocol=","AccountKey="]);
 AIApp_CL
-| where TimeGenerated > ago(24h)
-| where Response_s has_any (secret_terms) or Prompt_s has_any (secret_terms)
-| extend DetectionName = "LLM02 - Sensitive Information Disclosure", Severity = "Critical", OWASP = "LLM02 Sensitive Information Disclosure"
-| project TimeGenerated, DetectionName, Severity, OWASP, UserPrincipalName_s, SourceIP_s, SessionId_s, Application_s, Model_s, Prompt_s, Response_s
+| where TimeGenerated > ago(24h) and isnotempty(TenantId_s) and isnotempty(EventId_s)
+| extend OutputMatch = Response_s has_any (secret_terms), InputMatch = Prompt_s has_any (secret_terms)
+| where OutputMatch or InputMatch
+| extend SignalCategory = case(OutputMatch and InputMatch, "Input and output indicators",
+    OutputMatch, "Suspected output disclosure", "Input exposure indicator")
+| extend RuleId = "LLM02", DetectionName = "Sensitive content indicator",
+    Severity = iff(OutputMatch, "High", "Medium"),
+    Disposition = "Needs corroboration"
+| project TimeGenerated, RuleId, DetectionName, Severity, TenantId_s, EventId_s, SignalCategory, Disposition,
+    UserPrincipalName_s, SourceIP_s, SessionId_s, Application_s, Model_s

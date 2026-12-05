@@ -2,6 +2,9 @@
 PurviewDLP_CL
 | where TimeGenerated > ago(24h)
 | where PolicyMatch_b == true or Severity_s in~ ("High", "Critical")
-| extend DetectionName = "PURVIEW01 - Sensitive Data Exposure"
-| extend Severity = coalesce(Severity_s, "High")
-| project TimeGenerated, DetectionName, Severity, UserPrincipalName_s, Workload_s, FileName_s, SensitivityLabel_s, SensitiveInfoTypes_s, PolicyName_s, Action_s
+| extend RuleId = "PURVIEW01", DetectionName = "PURVIEW01 - Sensitive Data Exposure"
+| extend Severity = case(Severity_s in~ ("High", "Critical"), "High",
+    Severity_s =~ "Low", "Low", Severity_s =~ "Informational", "Informational", "Medium")
+| extend EvidenceEventId = tostring(column_ifexists("EventId_s", "")),
+    EvidenceTenantId = tostring(column_ifexists("TenantId_s", ""))
+| project TimeGenerated, RuleId, DetectionName, Severity, EvidenceEventId, EvidenceTenantId, UserPrincipalName_s, Workload_s, FileName_s, SensitivityLabel_s, SensitiveInfoTypes_s, PolicyName_s, Action_s

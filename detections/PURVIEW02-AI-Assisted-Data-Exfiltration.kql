@@ -1,11 +1,35 @@
-// Detection: PURVIEW02 - AI Assisted Data Exfiltration
-let AIUsers = AIApp_CL | where TimeGenerated > ago(24h) | summarize AIPromptCount=count(), AISessions=make_set(SessionId_s, 50) by UserPrincipalName_s;
-let DataAccess = OfficeActivity | where TimeGenerated > ago(24h) | where Operation in ("FileAccessed", "FileDownloaded", "FileSyncDownloadedFull", "AnonymousLinkCreated", "SharingSet") | summarize FileEvents=count(), Operations=make_set(Operation, 50), Sites=make_set(Site_Url, 25) by UserPrincipalName_s = UserId, bin(TimeGenerated, 15m);
-let DLP = PurviewDLP_CL | where TimeGenerated > ago(24h) | summarize DLPMatches=count(), Labels=make_set(SensitivityLabel_s, 50), SITs=make_set(SensitiveInfoTypes_s, 50) by UserPrincipalName_s;
-DataAccess
-| join kind=inner AIUsers on UserPrincipalName_s
-| join kind=leftouter DLP on UserPrincipalName_s
-| where FileEvents > 100 or DLPMatches > 0
-| extend DetectionName = "PURVIEW02 - AI Assisted Data Exfiltration"
-| extend Severity = iff(DLPMatches > 0 and FileEvents > 100, "Critical", "High")
-| project TimeGenerated, DetectionName, Severity, UserPrincipalName_s, FileEvents, Operations, Sites, AIPromptCount, AISessions, DLPMatches, Labels, SITs
+// AI and Office evidence must identify the same actor and resource near the same time.
+let correlation_window = 30m;
+let bulk_threshold = 100;
+let AIEvents = AIApp_CL
+| where TimeGenerated > ago(24h + correlation_window)
+| extend DirectoryTenantId = tolower(TenantId_s), ActorKey = tolower(trim(@"\s+", UserPrincipalName_s))
+| where isnotempty(DirectoryTenantId) and isnotempty(ActorKey) and isnotempty(ResourceKey_s) and isnotempty(EventId_s)
+| project DirectoryTenantId, ActorKey, ResourceKey = ResourceKey_s, AITime = TimeGenerated, AIEventId = EventId_s;
+let DLPEvidence = PurviewDLP_CL
+| where TimeGenerated > ago(24h + correlation_window) and PolicyMatch_b == true
+| extend DirectoryTenantId = tolower(TenantId_s), ActorKey = tolower(trim(@"\s+", UserPrincipalName_s))
+| where isnotempty(DirectoryTenantId) and isnotempty(ActorKey) and isnotempty(ResourceKey_s) and isnotempty(EventId_s)
+| project DirectoryTenantId, ActorKey, ResourceKey = ResourceKey_s, DLPTime = TimeGenerated, DLPEventId = EventId_s;
+let CorrelatedAccess = materialize(OfficeActivity
+| where TimeGenerated > ago(24h)
+| where Operation in~ ("FileAccessed", "FileDownloaded", "FileSyncDownloadedFull", "AnonymousLinkCreated", "SharingSet")
+| project TimeGenerated, DirectoryTenantId = tolower(OfficeTenantId), ActorKey = tolower(trim(@"\s+", UserId)),
+    ResourceKey = OfficeObjectId, OfficeEventId = OfficeId, Operation
+| where isnotempty(DirectoryTenantId) and isnotempty(ActorKey) and isnotempty(ResourceKey) and isnotempty(OfficeEventId)
+| join kind=inner AIEvents on DirectoryTenantId, ActorKey, ResourceKey
+| where AITime between (TimeGenerated - correlation_window .. TimeGenerated + correlation_window)
+| extend AIDistance = abs(datetime_diff("millisecond", AITime, TimeGenerated))
+| summarize arg_min(AIDistance, TimeGenerated, Operation, AIEventId) by DirectoryTenantId, ActorKey, ResourceKey, OfficeEventId);
+let DLPMatches = CorrelatedAccess
+| join kind=inner DLPEvidence on DirectoryTenantId, ActorKey, ResourceKey
+| where DLPTime between (TimeGenerated - correlation_window .. TimeGenerated + correlation_window)
+| summarize DLPEventIds = make_set(DLPEventId, 25) by DirectoryTenantId, ActorKey, ResourceKey, OfficeEventId;
+CorrelatedAccess
+| join kind=leftouter DLPMatches on DirectoryTenantId, ActorKey, ResourceKey, OfficeEventId
+| summarize FileEvents = count(), Matches = countif(isnotnull(DLPEventIds)), Operations = make_set(Operation, 10),
+    OfficeEvidenceIds = make_set(OfficeEventId, 50), AIEvidenceIds = make_set(AIEventId, 50), DLPEvidenceIds = make_set(DLPEventIds, 50)
+    by DirectoryTenantId, ActorKey, ResourceKey, TimeGenerated = bin(TimeGenerated, 15m)
+| where Matches > 0 or FileEvents > bulk_threshold
+| extend RuleId = "PURVIEW02", DetectionName = "AI-associated file activity",
+    Severity = iff(Matches > 0, "High", "Medium"), Confidence = iff(Matches > 0, "Policy corroborated", "Volume only")

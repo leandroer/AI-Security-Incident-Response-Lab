@@ -1,7 +1,11 @@
-// Detection: AGENT04 - Abnormal Agent Execution Volume
+// Count terminal execution events once per agent and execution ID.
+let execution_threshold = 200;
 Agent365_CL
-| where TimeGenerated > ago(24h)
-| summarize ExecutionCount=count(), Users=make_set(UserPrincipalName_s, 50), Connectors=make_set(ConnectorName_s, 50) by AgentName_s, AgentId_g, bin(TimeGenerated, 1h)
-| where ExecutionCount > 200
-| extend DetectionName = "AGENT04 - Abnormal Agent Execution Volume", Severity = "Medium"
-| project TimeGenerated, DetectionName, Severity, AgentName_s, AgentId_g, ExecutionCount, Users, Connectors
+| where TimeGenerated > ago(24h) and EventType_s =~ "ExecutionCompleted"
+| where isnotempty(TenantId_s) and isnotnull(AgentId_g) and isnotempty(ExecutionId_s)
+| summarize arg_min(TimeGenerated, AgentName_s, UserPrincipalName_s, ConnectorName_s) by TenantId_s, AgentId_g, ExecutionId_s
+| summarize ExecutionCount = count(), Users = make_set(UserPrincipalName_s, 50), Connectors = make_set(ConnectorName_s, 50),
+    AgentName_s = take_any(AgentName_s), EvidenceIds = make_set(ExecutionId_s, 50)
+    by TenantId_s, AgentId_g, TimeGenerated = bin(TimeGenerated, 1h)
+| where ExecutionCount > execution_threshold
+| extend RuleId = "AGENT04", DetectionName = "Abnormal agent execution volume", Severity = "Medium"
