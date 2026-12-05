@@ -15,6 +15,8 @@ This project maps AI, Copilot, data security, and agentic security threats to OW
 3. Ingest an equivalent synthetic event through your lab data collection rule. Run [LLM02](detections/LLM02-Sensitive-Information-Disclosure.kql) in Logs and check that its event reference resolves to the source record.
 4. Follow the [scheduled rule setup](detections/README.md) and the [sensitive-data playbook](playbooks/sensitive-data-disclosure-response.md). Verify the incident contains the rule ID, disposition, and evidence reference. Run notifications in dry-run mode before enabling external delivery.
 
+Use the [telemetry health query](health/README.md) to check whether source freshness or missing join keys may be weakening coverage.
+
 The [coverage matrix](matrices/OWASP-GenAI-Security-Detection-Matrix.md) lists the evidence each query uses. New normalized fields are explicit schema requirements for the affected rules. Map and backfill them from trustworthy source records before using the queries on historical telemetry.
 
 ## Project Goals
@@ -49,6 +51,9 @@ The [coverage matrix](matrices/OWASP-GenAI-Security-Detection-Matrix.md) lists t
 │   ├── PURVIEW02-AI-Assisted-Data-Exfiltration.kql
 │   ├── PURVIEW03-Copilot-Oversharing.kql
 │   └── PURVIEW04-Agent-Access-to-Regulated-Data.kql
+├── health/
+│   ├── README.md
+│   └── Telemetry-Health.kql
 ├── hunting/
 │   └── AI-Security-Hunting-Queries.md
 ├── incident-response/

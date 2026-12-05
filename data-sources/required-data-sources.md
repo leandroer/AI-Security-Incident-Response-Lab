@@ -217,7 +217,11 @@ All tables use `TimeGenerated:datetime` in UTC. For custom tables, use these typ
 | `PurviewDLP_CL` | string: `TenantId_s`, `EventId_s`, `ResourceKey_s`, `UserPrincipalName_s`, `Workload_s`, `FileName_s`, `SensitivityLabel_s`, `SensitiveInfoTypes_s`, `PolicyName_s`, `Action_s`, `Severity_s`; bool: `PolicyMatch_b` | PURVIEW01, PURVIEW02, PURVIEW04 |
 | `PurviewSensitivity_CL` | string: `TenantId_s`, `EventId_s`, `ResourceKey_s`, `SensitivityLabel_s` | PURVIEW03 |
 
-For AGENT01, optionally supply string fields `EventId_s` and `TenantId_s` for portable replay keys. PURVIEW01 uses those fields when available and also supports its older schema.
+For AGENT01 and LLM06, optionally supply string fields `EventId_s` and `TenantId_s` for portable replay keys and string `ActionOutcome_s` for the observed action outcome (for example, Succeeded, Blocked, or Failed). Missing outcomes are reported as Unknown. To enable the LLM06 action-approval signal, supply bool `SensitiveAction_b` and string `ActionApproval_s` with Approved, Denied, or Missing. An empty approval on an explicitly sensitive action is treated as Missing. Derive sensitivity from the actual action and approval from the action-level decision record. `ApprovedTool_b` records whether the tool is allowed and cannot establish approval for a specific action.
+
+For AI resource coverage in the [health query](../health/README.md), populate optional bool `ResourceExpected_b` when the upstream event is expected to identify an item. This lets the monitor distinguish missing item references from ordinary prompts with no resource.
+
+PURVIEW01 uses event and tenant IDs when available and also supports its older schema.
 
 The native [OfficeActivity](https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/officeactivity) fields used are `OfficeTenantId`, `OfficeId`, `OfficeObjectId`, `OfficeWorkload`, `UserId`, `Operation`, `Site_Url`, `SourceFileName`, and `TargetUserOrGroupType`. The native [AuditLogs](https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/auditlogs) fields are `AADTenantId`, `Id`, `OperationName`, `Result`, `InitiatedBy`, and `TargetResources`. Check populated fields and operation values with representative records from your connectors.
 

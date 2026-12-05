@@ -18,3 +18,18 @@ The fixtures cover a real agent principal versus a similarly named app, a failed
 3. Repeat one qualifying event with the same source ID. Use the incident's replay key to reconcile repeated alerts into one investigation. Confirm the dry-run notification and incident contain references but no fixture secret.
 4. For PURVIEW02, ingest a qualifying DLP event after the related AI and Office rows have already been evaluated, with its original timestamp still within the correlation window. Verify that a subsequent scheduled run links the evidence. Repeat with unrelated resources and out-of-window timestamps and verify no escalation.
 5. Exercise a low-confidence alert, a confirmed incident, and an interrupted containment action in the [playbook dry run](../playbooks/README.md). Record the notification, approval, replay, and recovery outcomes in the release evidence.
+
+## Record the live results
+
+Save one row per check from the workspace release procedure. Use links to access-controlled run evidence and record only sanitized IDs or counts.
+
+| Check | Workspace and time range | Rule, incident, or run reference | Observed result | Pass / fail |
+|---|---|---|---|---|
+| Thirteen KQL assertions and three hunts | | | | |
+| LLM02 synthetic ingestion through incident and dry-run notification | | | | |
+| Replayed event and incident reconciliation | | | | |
+| Late, unrelated, and out-of-window Purview events | | | | |
+| Telemetry health with one stale or deliberately incomplete lab feed | | | | |
+| Approval decisions and interrupted containment in a dry run | | | | |
+
+The `HEALTH` assertion emitted by the fixture runner checks missing correlation keys and unavailable ingestion timestamps. It cannot measure delay without actual ingestion. Verify the health view against a known current source, an intentionally stale or incomplete lab source, and a feed with known ingestion latency before treating its results as operational.

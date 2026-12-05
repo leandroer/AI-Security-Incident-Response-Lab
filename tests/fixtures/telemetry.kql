@@ -13,7 +13,7 @@ let AIApp_CL = datatable(
     "lab", "ai-match", "item-1", "", "", "", " READER@example.test ", "192.0.2.5", "s7", "lab-app", "lab-model", 10.0, 0m,
     "lab", "ai-duplicate", "item-1", "", "", "", "reader@example.test", "192.0.2.5", "s7", "lab-app", "lab-model", 10.0, 1m,
     "lab", "ai-unrelated", "item-2", "", "", "", "reader@example.test", "192.0.2.5", "s8", "lab-app", "lab-model", 10.0, 0m
-] | extend TimeGenerated = FixtureTime - Age | project-away Age;
+] | extend TimeGenerated = FixtureTime - Age, ResourceExpected_b = EventId_s in ("benign", "ai-match") | project-away Age;
 let PurviewDLP_CL = datatable(
     TenantId_s:string, EventId_s:string, ResourceKey_s:string, UserPrincipalName_s:string, PolicyMatch_b:bool,
     SensitiveInfoTypes_s:string, SensitivityLabel_s:string, PolicyName_s:string, Severity_s:string,
@@ -75,7 +75,20 @@ let AuditLogs = datatable(
     "lab", "audit-name-only", "Add member to role", "success", dynamic({"app":{"displayName":"Test Agent","servicePrincipalId":"other"}}), dynamic([]),
     "other", "audit-other-tenant", "Add member to role", "success", dynamic({"app":{"servicePrincipalId":"22222222-2222-2222-2222-222222222222"}}), dynamic([])
 ] | extend TimeGenerated = FixtureTime;
-let AIToolExecution_CL = range RecordNumber from 0 to 10 step 1
+let ToolVolume = range RecordNumber from 0 to 10 step 1
 | project TimeGenerated = FixtureTime, ApprovedTool_b = RecordNumber != 0, ToolRisk_s = "Low", AgentName_s = "Test Agent",
     AgentId_g = guid(11111111-1111-1111-1111-111111111111), UserPrincipalName_s = "reader@example.test",
-    ToolName_s = strcat("tool-", RecordNumber), Action_s = "Read", SessionId_s = "tool-session";
+    ToolName_s = strcat("tool-", RecordNumber), Action_s = "Read", SessionId_s = "tool-session",
+    TenantId_s = "lab", EventId_s = strcat("tool-volume-", RecordNumber);
+let ToolApprovalCases = datatable(
+    ToolName_s:string, EventId_s:string, ApprovedTool_b:bool, ToolRisk_s:string, SensitiveAction_b:bool,
+    ActionApproval_s:string, ActionOutcome_s:string
+) [
+    "approved-risk", "tool-approved-risk", true, "High", true, "Approved", "Succeeded",
+    "denied-action", "tool-denied", true, "Low", true, "Denied", "Blocked",
+    "missing-approval", "tool-missing", true, "Low", true, "", "Succeeded",
+    "ordinary-action", "tool-ordinary", true, "Low", false, "", "Succeeded"
+] | extend TimeGenerated = FixtureTime, TenantId_s = "lab",
+    SessionId_s = EventId_s, Action_s = "Synthetic action", AgentName_s = "Test Agent",
+    AgentId_g = guid(11111111-1111-1111-1111-111111111111), UserPrincipalName_s = "reader@example.test";
+let AIToolExecution_CL = union ToolVolume, ToolApprovalCases;

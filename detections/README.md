@@ -15,7 +15,7 @@ The KQL files are standalone lab queries. Use the [schema contract](../data-sour
 | AGENT03 | 1h / 7d | Agent, directory, Office actor | Directory, agent, actor, 15-minute bucket |
 | AGENT04 | 1h / 24h | Agent, tenant, execution IDs | Tenant, agent, hourly bucket |
 | LLM01, LLM02, LLM07 | 1h / 24h | User UPN, source IP, session, event ID | Tenant and AI event ID |
-| LLM06 | 1h / 24h | User UPN, agent name, session | User, agent name, session, 15-minute bucket |
+| LLM06 | 1h / 24h | User UPN, agent, session, signal category, approval, action outcome | For volume, tenant, user, agent, session, and 15-minute bucket. For approval findings, use tenant and source event ID when available, otherwise combine time, agent, session, tool, and action. |
 | LLM10 | 1h / 24h | User UPN, application | User, application, hourly bucket |
 | PURVIEW01 | 1h / 24h | User UPN, policy, action | Prefer upstream DLP event ID. Otherwise combine time, user, workload, file, policy, and action. |
 | PURVIEW02 | 1h / 25h | Directory, actor, item, Office/AI/DLP IDs | Directory, actor, item, 15-minute bucket |

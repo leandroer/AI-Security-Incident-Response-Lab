@@ -9,7 +9,10 @@ FIXTURES = ROOT / "tests" / "fixtures" / "telemetry.kql"
 
 # Each expected value identifies the row and, where useful, its classification.
 CASES = {
-    "AGENT01": ("ToolName_s", ["tool-0"]),
+    "AGENT01": (
+        'strcat(ToolName_s, ":", SignalCategory, ":", Severity, ":", ActionOutcome)',
+        ["tool-0:Unapproved tool:High:Unknown", "approved-risk:Approved high-risk tool:Medium:Succeeded"],
+    ),
     "AGENT02": (
         'strcat(AuditEventId, ":", Severity, ":", tostring(Relations[0]))',
         ["audit-failed:Medium:Initiator", "audit-target:High:Target"],
@@ -21,7 +24,14 @@ CASES = {
         'strcat(EventId_s, ":", SignalCategory, ":", Severity)',
         ["input:Input exposure indicator:Medium", "output:Suspected output disclosure:High"],
     ),
-    "LLM06": ("tostring(ToolCalls)", ["11"]),
+    "LLM06": (
+        'strcat(SessionId_s, ":", SignalCategory, ":", tostring(ToolCalls), ":", ActionOutcome)',
+        [
+            "tool-session:High tool volume:11:",
+            "tool-denied:Sensitive action with denied approval::Blocked",
+            "tool-missing:Sensitive action with missing approval::Succeeded",
+        ],
+    ),
     "LLM07": ("EventId_s", ["leakage"]),
     "LLM10": ("Application_s", ["batch-app"]),
     "PURVIEW01": (
@@ -37,7 +47,24 @@ CASES = {
 }
 
 
+def render_health():
+    query = (ROOT / "health" / "Telemetry-Health.kql").read_text().strip()
+    return f"""{FIXTURES.read_text()}let Health = () {{
+{query}
+}};
+Health()
+| summarize Sources = count(),
+    AIKeyFailures = sumif(MissingCorrelationKeys, Source == "AIApp_CL"),
+    IncompleteAISources = countif(Source == "AIApp_CL" and KeyStatus == "Incomplete"),
+    UnavailableDelaySources = countif(DelayStatus == "Unavailable")
+| extend Passed = Sources == 7 and AIKeyFailures == 1 and IncompleteAISources == 1
+    and UnavailableDelaySources == Sources
+"""
+
+
 def render(rule_id):
+    if rule_id == "HEALTH":
+        return render_health()
     (query_path,) = (ROOT / "detections").glob(f"{rule_id}-*.kql")
     query = query_path.read_text().strip()
     expression, expected = CASES[rule_id]
@@ -60,12 +87,12 @@ Detection()
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("rule_id", choices=CASES, nargs="?")
+    parser.add_argument("rule_id", choices=(*CASES, "HEALTH"), nargs="?")
     parser.add_argument("--output-dir", type=Path, help="Write one verification query per rule")
     args = parser.parse_args()
     if args.output_dir is not None and args.rule_id is None:
         args.output_dir.mkdir(parents=True, exist_ok=True)
-        for rule_id in CASES:
+        for rule_id in (*CASES, "HEALTH"):
             (args.output_dir / f"{rule_id}.kql").write_text(render(rule_id))
     elif args.rule_id is not None and args.output_dir is None:
         print(render(args.rule_id), end="")
