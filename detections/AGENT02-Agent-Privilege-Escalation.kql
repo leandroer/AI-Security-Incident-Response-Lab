@@ -1,7 +1,25 @@
-// Detection: AGENT02 - Agent Privilege Escalation
+// Agent-associated Entra privilege change or attempt.
+let AgentPrincipals = Agent365_CL
+| where TimeGenerated > ago(7d) and EventType_s =~ "Inventory"
+| extend DirectoryTenantId = tolower(TenantId_s), PrincipalId = tolower(tostring(PrincipalObjectId_g))
+| where isnotempty(DirectoryTenantId) and isnotempty(PrincipalId) and isnotnull(AgentId_g)
+| summarize arg_max(TimeGenerated, AgentName_s) by DirectoryTenantId, PrincipalId, AgentId_g
+| project-away TimeGenerated;
 AuditLogs
 | where TimeGenerated > ago(24h)
 | where OperationName has_any ("Add member to role", "Add eligible member", "Update role", "Consent to application", "Add app role assignment")
-| where tostring(InitiatedBy.app.displayName) has_any ("Agent", "Copilot", "AI") or tostring(InitiatedBy.user.userPrincipalName) has_any ("agent", "copilot")
-| extend DetectionName = "AGENT02 - Agent Privilege Escalation", Severity = "Critical"
-| project TimeGenerated, DetectionName, Severity, OperationName, InitiatedBy, TargetResources, Result
+| extend DirectoryTenantId = tolower(AADTenantId), AuditEventId = Id
+| extend ActorId = tolower(coalesce(tostring(InitiatedBy.app.servicePrincipalId), tostring(InitiatedBy.user.id)))
+| where isnotempty(DirectoryTenantId) and isnotempty(AuditEventId)
+| extend Subjects = array_concat(
+    pack_array(bag_pack("id", ActorId, "relation", "Initiator")),
+    iff(isnull(TargetResources), dynamic([]), TargetResources))
+| mv-expand Subject = Subjects
+| extend PrincipalId = tolower(tostring(Subject.id)), Relation = coalesce(tostring(Subject.relation), "Target")
+| where isnotempty(PrincipalId)
+| join kind=inner AgentPrincipals on DirectoryTenantId, PrincipalId
+| summarize arg_max(TimeGenerated, OperationName, Result, AgentName_s), Relations = make_set(Relation, 2)
+    by DirectoryTenantId, AuditEventId, AgentId_g
+| extend Outcome = iff(Result =~ "success", "Change succeeded", "Attempt or unknown outcome")
+| extend RuleId = "AGENT02", DetectionName = "Agent-associated privilege change", Severity = iff(Result =~ "success", "High", "Medium")
+| project TimeGenerated, RuleId, DetectionName, Severity, DirectoryTenantId, AuditEventId, AgentName_s, AgentId_g, Relations, OperationName, Result, Outcome

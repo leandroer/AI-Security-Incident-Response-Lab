@@ -8,6 +8,15 @@ This project maps AI, Copilot, data security, and agentic security threats to OW
 
 **Current version:** 1.1
 
+## Start with one Sentinel detection
+
+1. In a lab workspace, provision `AIApp_CL` with the [typed column contract](data-sources/required-data-sources.md). Configure your ingestion transform to supply the tenant ID, event ID, event time, and session ID. Use synthetic text only for this walkthrough.
+2. Run the [LLM02 smoke test](tests/README.md) in Logs. It supplies its own fixture data and verifies input and output classification and alert-field redaction before you connect a source.
+3. Ingest an equivalent synthetic event through your lab data collection rule. Run [LLM02](detections/LLM02-Sensitive-Information-Disclosure.kql) in Logs and check that its event reference resolves to the source record.
+4. Follow the [scheduled rule setup](detections/README.md) and the [sensitive-data playbook](playbooks/sensitive-data-disclosure-response.md). Verify the incident contains the rule ID, disposition, and evidence reference. Run notifications in dry-run mode before enabling external delivery.
+
+The [coverage matrix](matrices/OWASP-GenAI-Security-Detection-Matrix.md) lists the evidence each query uses. New normalized fields are explicit schema requirements for the affected rules. Map and backfill them from trustworthy source records before using the queries on historical telemetry.
+
 ## Project Goals
 
 - Build a professional AI Security Operations reference project.
@@ -26,6 +35,7 @@ This project maps AI, Copilot, data security, and agentic security threats to OW
 ├── data-sources/
 │   └── required-data-sources.md
 ├── detections/
+│   ├── README.md
 │   ├── AGENT01-Unauthorized-Tool-Use.kql
 │   ├── AGENT02-Agent-Privilege-Escalation.kql
 │   ├── AGENT03-Agent-Data-Exfiltration.kql
@@ -40,7 +50,7 @@ This project maps AI, Copilot, data security, and agentic security threats to OW
 │   ├── PURVIEW03-Copilot-Oversharing.kql
 │   └── PURVIEW04-Agent-Access-to-Regulated-Data.kql
 ├── hunting/
-│   └── AI-Security-Hunting-Queries.kql
+│   └── AI-Security-Hunting-Queries.md
 ├── incident-response/
 │   └── AI-Security-IR-Runbook.md
 ├── matrices/
@@ -51,8 +61,13 @@ This project maps AI, Copilot, data security, and agentic security threats to OW
 │   ├── prompt-injection-response.md
 │   ├── purview-data-exfiltration-response.md
 │   └── sensitive-data-disclosure-response.md
-└── scripts/
-    └── deploy-to-github.sh
+├── scripts/
+│   └── deploy-to-github.sh
+└── tests/
+    ├── README.md
+    ├── fixtures/
+    │   └── telemetry.kql
+    └── render_smoke.py
 ```
 
 ## Core Platforms

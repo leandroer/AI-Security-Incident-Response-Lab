@@ -202,3 +202,33 @@ Microsoft Purview provides critical telemetry for identifying sensitive data acc
 - ServiceNow / ITSM ticketing events
 - Remediation action logs
 - Privileged Identity Management events
+
+## Query schema contract
+
+The custom tables below are lab-defined. Sentinel connectors and licenses determine what you can actually collect. Use a data collection rule or another ingestion transform to populate these schemas from authorized source records. Treat the product signal lists above as onboarding candidates.
+
+All tables use `TimeGenerated:datetime` in UTC. For custom tables, use these types after ingestion. Column suffixes are part of the names. Query fields below are required in the schema even when a row may contain an empty value.
+
+| Custom table | Columns by type | Required by |
+|---|---|---|
+| `AIApp_CL` | string: `TenantId_s`, `EventId_s`, `ResourceKey_s`, `Prompt_s`, `UserInput_s`, `Response_s`, `UserPrincipalName_s`, `SourceIP_s`, `SessionId_s`, `Application_s`, `Model_s`; real: `TotalTokens_d` | LLM01, LLM02, LLM07, LLM10, PURVIEW02 |
+| `AIToolExecution_CL` | string: `AgentName_s`, `UserPrincipalName_s`, `ToolName_s`, `Action_s`, `ToolRisk_s`, `SessionId_s`; guid: `AgentId_g`; bool: `ApprovedTool_b` | AGENT01, LLM06 |
+| `Agent365_CL` | string: `TenantId_s`, `EventType_s`, `AgentName_s`, `OfficeActorKey_s`, `ExecutionId_s`, `EventId_s`, `ResourceKey_s`, `UserPrincipalName_s`, `ConnectorName_s`, `Action_s`; guid: `AgentId_g`, `PrincipalObjectId_g` | AGENT02, AGENT03, AGENT04, PURVIEW04 |
+| `PurviewDLP_CL` | string: `TenantId_s`, `EventId_s`, `ResourceKey_s`, `UserPrincipalName_s`, `Workload_s`, `FileName_s`, `SensitivityLabel_s`, `SensitiveInfoTypes_s`, `PolicyName_s`, `Action_s`, `Severity_s`; bool: `PolicyMatch_b` | PURVIEW01, PURVIEW02, PURVIEW04 |
+| `PurviewSensitivity_CL` | string: `TenantId_s`, `EventId_s`, `ResourceKey_s`, `SensitivityLabel_s` | PURVIEW03 |
+
+For AGENT01, optionally supply string fields `EventId_s` and `TenantId_s` for portable replay keys. PURVIEW01 uses those fields when available and also supports its older schema.
+
+The native [OfficeActivity](https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/officeactivity) fields used are `OfficeTenantId`, `OfficeId`, `OfficeObjectId`, `OfficeWorkload`, `UserId`, `Operation`, `Site_Url`, `SourceFileName`, and `TargetUserOrGroupType`. The native [AuditLogs](https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables/auditlogs) fields are `AADTenantId`, `Id`, `OperationName`, `Result`, `InitiatedBy`, and `TargetResources`. Check populated fields and operation values with representative records from your connectors.
+
+| Key or event | Normalization and availability |
+|---|---|
+| Tenant and actor | `TenantId_s` is the source directory tenant ID. Map it to `OfficeTenantId` or `AADTenantId` as applicable. Map custom `UserPrincipalName_s` to the same identity as Office `UserId` before correlation. Case folding and trimming handle presentation differences. Aliases and delegation require upstream resolution. |
+| Resource | Supply the exact canonical `OfficeObjectId` value for the matching Office item in `ResourceKey_s`. PURVIEW04 also accepts an agreed stable resource identifier shared by its two custom sources. Use the same source tenant and item namespace on both sides. Leave unresolved keys empty. Filenames alone cannot establish attribution. |
+| Event identity | Preserve the source event ID in `EventId_s` and native audit IDs. Evidence references need the source name and tenant as well as the ID. For LLM alerts, retrieve raw text through the restricted source using this reference. |
+| `Inventory` | Refresh within seven days. Supply agent ID and the Entra principal **object ID** for AGENT02. Supply `OfficeActorKey_s` for AGENT03 only when the Office audit identity exclusively identifies that agent. Publish only current mappings in this window or withhold attribution until conflicting snapshots age out. Delegated activity under a person's shared account requires separate agent evidence. |
+| `ExecutionCompleted` | Emit the terminal execution with the durable `ExecutionId_s` and original completion timestamp. Keep the same ID on replay. |
+| `DataAccess` | Emit a resource-level agent data-access event with agent, actor, and resource IDs. Preserve the source outcome for analyst verification. |
+| DLP and classification | Set `PolicyMatch_b` from a qualifying policy event. Map source SIT and label values to the lab's terms, or tune the rule to your local taxonomy. For PURVIEW03, include label removals and lower classifications so the latest pre-sharing observation can supersede a sensitive label. Supply at least seven days of classification history or document the resulting blind spot. |
+
+Missing join keys suppress the high-confidence joins. If older rows cannot be safely backfilled, keep the revised rules in evaluation mode until representative data is available. Review access and retention for prompt and response fields at ingestion and keep raw content out of alert and notification payloads.
