@@ -23,7 +23,17 @@ class SmokeRenderingTests(unittest.TestCase):
                 source = (render_smoke.ROOT / "health" / "Telemetry-Health.kql"
                           if rule_id == "HEALTH" else
                           next((render_smoke.ROOT / "detections").glob(f"{rule_id}-*.kql")))
-                self.assertIn(source.read_text().strip(), query)
+                if rule_id == "HEALTH":
+                    original = source.read_text().strip()
+                    before, after = original.split("let Observations = ", 1)
+                    _, pipeline = after.split("\n| where TimeGenerated", 1)
+                    self.assertIn(before, query)
+                    self.assertIn("\n| where TimeGenerated" + pipeline, query)
+                    for table in ("AIApp_CL", "AIToolExecution_CL", "Agent365_CL", "PurviewDLP_CL",
+                                  "PurviewSensitivity_CL", "OfficeActivity", "AuditLogs"):
+                        self.assertIn(f'({table} | extend InputTable="{table}")', query)
+                else:
+                    self.assertIn(source.read_text().strip(), query)
                 self.assertIn("Passed", query)
                 if rule_id != "HEALTH":
                     self.assertIn("Mislabeled == 0", query)
