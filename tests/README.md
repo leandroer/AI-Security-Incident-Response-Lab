@@ -13,6 +13,13 @@ The fixtures cover a real agent principal versus a similarly named app, a failed
 
 ## Workspace release check
 
+The repository's `lab-validation` GitHub Actions check verifies coverage of every
+production detection, deterministic assertion rendering, fixture inclusion, and
+deployment-script syntax. Run it locally with
+`python3 -m unittest discover -s tests -p 'test_*.py'`.
+The check uses no cloud credentials. KQL execution and workspace behavior must
+still be validated with the release procedure below.
+
 1. Run all 13 assertions. Then run the [three standalone hunts](../hunting/AI-Security-Hunting-Queries.md) against a populated lab workspace.
 2. Deploy LLM02 using the [scheduled rule guide](../detections/README.md). Ingest the fixture's synthetic input, output, and benign events through your lab data collection rule. Confirm the input and output appear with distinct categories and the benign event is excluded.
 3. Repeat one qualifying event with the same source ID. Use the incident's replay key to reconcile repeated alerts into one investigation. Confirm the dry-run notification and incident contain references but no fixture secret.
