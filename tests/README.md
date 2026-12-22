@@ -11,6 +11,10 @@ Paste a generated query into the Sentinel Logs query editor and run it. Set the 
 
 The fixtures cover a real agent principal versus a similarly named app, a failed role change, ambiguous Office actor attribution, duplicate audit and execution records, same-name files across sites, internal-only sharing, stale and unrelated DLP events, and LLM input and output indicators with redacted alert results. They use relative timestamps so tests can be pasted into Logs on any day.
 
+The HEALTH fixture explicitly labels its synthetic union inputs because Kusto's
+`withsource` uses generated `union_argN` labels for let-bound table expressions.
+The production health query continues to use physical table names.
+
 ## Workspace release check
 
 The repository's `lab-validation` GitHub Actions check verifies coverage of every

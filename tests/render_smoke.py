@@ -49,6 +49,18 @@ CASES = {
 
 def render_health():
     query = (ROOT / "health" / "Telemetry-Health.kql").read_text().strip()
+    # Kusto assigns generated union_argN names to let-bound expressions.
+    # Preserve production table attribution for the synthetic input only.
+    live_union = ("union isfuzzy=true withsource=InputTable HealthSeed, AIApp_CL, AIToolExecution_CL, Agent365_CL,\n"
+                  "    PurviewDLP_CL, PurviewSensitivity_CL, OfficeActivity, AuditLogs")
+    sources = ("AIApp_CL", "AIToolExecution_CL", "Agent365_CL", "PurviewDLP_CL",
+               "PurviewSensitivity_CL", "OfficeActivity", "AuditLogs")
+    fixture_union = "union isfuzzy=true HealthSeed, " + ", ".join(
+        f'({source} | extend InputTable="{source}")' for source in sources
+    )
+    if query.count(live_union) != 1:
+        raise ValueError("Telemetry health source union changed; update fixture attribution")
+    query = query.replace(live_union, fixture_union)
     return f"""{FIXTURES.read_text()}let Health = () {{
 {query}
 }};
